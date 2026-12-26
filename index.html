@@ -1,0 +1,429 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Eyeline</title>
+<style>
+  :root {
+    color-scheme: dark;
+    --ink: #12181b; --panel: #1b2428; --line: #35444a;
+    --text: #edf1ec; --muted: #9fb0b3; --cue: #ffd65a; --live: #f2503b;
+    font-family: "Avenir Next", -apple-system, sans-serif;
+  }
+  * { box-sizing: border-box; margin: 0; }
+  [hidden] { display: none !important; }
+  body { height: 100dvh; display: grid; grid-template-rows: minmax(0, 1fr) auto; background: var(--ink); color: var(--text); font-size: 14px; overflow: hidden; }
+  button, select, textarea, input { font: inherit; color: inherit; }
+  :focus-visible { outline: 2px solid var(--cue); outline-offset: 2px; }
+
+  /* Stage */
+  #stage { position: relative; overflow: hidden; background: #0a0e10; }
+  #stage video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+  #cam { transform: scaleX(-1); }
+  #reader { position: absolute; top: 0; left: 50%; translate: -50% 0; min-height: 110px; min-width: 240px; max-width: 100%; max-height: 100%; --read: min(26%, 90px); background: rgb(8 12 14 / .66); border-radius: 0 0 18px 18px; overflow: hidden; cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; }
+  #reader:active { cursor: grabbing; }
+  #window { position: absolute; inset: 0; overflow: hidden; mask-image: linear-gradient(#0003, #000 22%, #000 62%, #0000); -webkit-mask-image: linear-gradient(#0003, #000 22%, #000 62%, #0000); }
+  #script { position: absolute; top: var(--read); left: 0; right: 0; padding: 0 44px; font-weight: 600; line-height: 1.36; white-space: pre-wrap; overflow-wrap: break-word; will-change: transform; }
+  #marker { position: absolute; left: 14px; top: calc(var(--read) + var(--half-line, 24px) - 9px); border-left: 13px solid var(--cue); border-block: 9px solid transparent; }
+  .grip { position: absolute; touch-action: none; }
+  .grip::after { content: ""; position: absolute; border-radius: 3px; background: var(--text); opacity: .35; }
+  .grip:hover::after, .grip.on::after { background: var(--cue); opacity: 1; }
+  .grip.w, .grip.e { top: 0; bottom: 26px; width: 14px; cursor: ew-resize; }
+  .grip.w { left: 0; } .grip.e { right: 0; }
+  .grip.w::after, .grip.e::after { top: calc(50% - 5px); width: 4px; height: 36px; }
+  .grip.w::after { left: 4px; } .grip.e::after { right: 4px; }
+  .grip.s { left: 26px; right: 26px; bottom: 0; height: 14px; cursor: ns-resize; }
+  .grip.s::after { left: calc(50% - 22px); bottom: 4px; width: 44px; height: 4px; }
+  .grip.sw, .grip.se { bottom: 0; width: 26px; height: 26px; }
+  .grip.sw { left: 0; cursor: nesw-resize; } .grip.se { right: 0; cursor: nwse-resize; }
+  .grip.sw::after, .grip.se::after { bottom: 7px; width: 9px; height: 9px; border-radius: 50%; }
+  .grip.sw::after { left: 7px; } .grip.se::after { right: 7px; }
+  #count { position: absolute; inset: 0; display: grid; place-items: center; font-size: 190px; font-weight: 700; background: rgb(8 12 14 / .45); font-variant-numeric: tabular-nums; }
+  #notice { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: 14px; padding: 24px; text-align: center; background: var(--ink); }
+  #notice h1 { font-size: 24px; text-wrap: balance; } #notice p { max-width: 46ch; color: var(--muted); line-height: 1.5; }
+
+  /* Bar */
+  #bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 26px; padding: 14px 20px; background: var(--panel); border-top: 1px solid var(--line); }
+  .group { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  .btn { min-height: 40px; padding: 0 15px; border: 1px solid var(--line); border-radius: 9px; background: transparent; font-weight: 600; cursor: pointer; white-space: nowrap; }
+  .btn:hover { background: #2a373d; }
+  .btn.main { background: var(--cue); border-color: var(--cue); color: #211a02; } .btn.main:hover { background: #ffe08a; }
+  .btn:disabled { opacity: .45; cursor: default; }
+  #rec { display: flex; align-items: center; gap: 9px; min-width: 116px; background: var(--live); border-color: var(--live); color: #1d0703; }
+  #rec:hover:not(:disabled) { background: #ff6a56; }
+  #rec::before { content: ""; width: 12px; height: 12px; border-radius: 50%; background: currentColor; }
+  body.live #rec::before { border-radius: 2px; }
+  #time { font-size: 18px; font-weight: 600; font-variant-numeric: tabular-nums; min-width: 58px; }
+  #meter { width: 54px; height: 6px; border-radius: 3px; background: #0c1113; overflow: hidden; }
+  #level { height: 100%; background: #6fd3a0; transform: scaleX(0); transform-origin: left; }
+  .slide { display: grid; gap: 3px; width: 138px; font-size: 12px; color: var(--muted); }
+  .slide span { display: flex; justify-content: space-between; } .slide b { color: var(--text); font-weight: 600; font-variant-numeric: tabular-nums; }
+  .slide input { width: 100%; height: 18px; accent-color: var(--cue); }
+
+  /* Script and settings */
+  dialog { margin: auto; width: min(760px, calc(100vw - 32px)); padding: 22px; border: 1px solid var(--line); border-radius: 14px; background: var(--panel); color: var(--text); }
+  dialog::backdrop { background: rgb(5 8 9 / .7); }
+  dialog h2 { font-size: 19px; margin-bottom: 14px; }
+  textarea { display: block; width: 100%; height: min(52vh, 460px); padding: 16px; resize: none; border: 1px solid var(--line); border-radius: 9px; background: var(--ink); font-size: 18px; line-height: 1.5; }
+  .foot { display: flex; justify-content: space-between; align-items: center; margin-top: 16px; color: var(--muted); }
+  .field { display: grid; gap: 6px; margin-bottom: 14px; color: var(--muted); }
+  select { height: 42px; padding: 0 10px; border: 1px solid var(--line); border-radius: 9px; background: var(--ink); color: var(--text); width: 100%; }
+  .keys { color: var(--muted); line-height: 1.9; } kbd { font: inherit; font-weight: 600; color: var(--text); }
+  #settings { width: min(440px, calc(100vw - 32px)); }
+</style>
+</head>
+<body>
+<main id="stage">
+  <video id="cam" autoplay muted playsinline></video>
+  <div id="reader" title="Click to play or pause. Drag or scroll to move the text.">
+    <div id="window"><div id="script"></div></div>
+    <div id="marker"></div>
+    <div class="grip w" title="Drag to change width"></div><div class="grip e" title="Drag to change width"></div>
+    <div class="grip s" title="Drag to change height"></div>
+    <div class="grip sw" title="Drag to resize"></div><div class="grip se" title="Drag to resize"></div>
+  </div>
+  <div id="count" hidden aria-live="assertive"></div>
+  <video id="playback" controls playsinline hidden></video>
+  <div id="notice" hidden role="alert"><h1></h1><p></p><button class="btn main" id="retry">Try again</button></div>
+</main>
+
+<footer id="bar">
+  <div class="group">
+    <button class="btn" id="rec" disabled>Record</button>
+    <button class="btn" id="pause" hidden>Pause</button>
+    <span id="time">0:00</span>
+    <div id="meter" title="Microphone level"><div id="level"></div></div>
+  </div>
+  <div class="group" id="prompter">
+    <button class="btn" id="play" style="width:112px">Play text</button>
+    <button class="btn" id="top">To top</button>
+    <label class="slide"><span>Speed <b id="wpmOut"></b></span><input id="wpm" type="range" min="40" max="300" step="5"></label>
+    <label class="slide"><span>Text size <b id="sizeOut"></b></span><input id="size" type="range" min="22" max="96" step="2"></label>
+    <label class="slide"><span>Width <b id="widthOut"></b></span><input id="width" type="range" min="20" max="100" step="1"></label>
+    <label class="slide"><span>Height <b id="tallOut"></b></span><input id="tall" type="range" min="15" max="100" step="1"></label>
+  </div>
+  <div class="group" id="tools">
+    <button class="btn" id="edit">Edit script</button>
+    <button class="btn" id="open">Settings</button>
+  </div>
+  <div class="group" id="review" hidden>
+    <span id="saved"></span>
+    <button class="btn" id="reveal">Show in Finder</button>
+    <button class="btn main" id="again">Record again</button>
+  </div>
+</footer>
+
+<dialog id="editor">
+  <h2>Script</h2>
+  <textarea id="text" aria-label="Script" placeholder="Paste or type what you want to say"></textarea>
+  <div class="foot"><span id="stats"></span><button class="btn main" id="done">Done</button></div>
+</dialog>
+
+<dialog id="settings">
+  <h2>Settings</h2>
+  <label class="field">Camera<select id="camera"></select></label>
+  <label class="field">Microphone<select id="mic"></select></label>
+  <label class="field">Quality<select id="quality"><option value="720">720p</option><option value="1080">1080p</option><option value="2160">4K, if the camera supports it</option></select></label>
+  <p class="keys"><kbd>R</kbd> record or stop, <kbd>P</kbd> pause recording<br><kbd>Space</kbd> play or pause text<br><kbd>↑</kbd> <kbd>↓</kbd> change speed, <kbd>←</kbd> <kbd>→</kbd> move back or ahead</p>
+  <div class="foot"><span></span><button class="btn main" id="closeSettings">Done</button></div>
+</dialog>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const store = (() => {
+  const base = { script: '', wpm: 135, size: 44, width: 60, tall: 46, camera: '', mic: '', quality: '1080' };
+  try { return { ...base, ...JSON.parse(localStorage.eyeline || '{}') }; } catch { return base; }
+})();
+const save = () => { localStorage.eyeline = JSON.stringify(store); };
+const clock = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
+const countWords = (t) => (t.trim().match(/\S+/g) || []).length;
+
+/* ---------- Teleprompter ----------
+   Position is a float advanced by elapsed time each display frame and drawn with a GPU transform.
+   Speed is words per minute, so changing the text size keeps the same reading pace. */
+const text = $('script');
+let pos = 0, velocity = 0, scrub = 0, height = 1, words = 0, playing = false, drag = null;
+
+function setPlaying(on) {
+  if (on && !words) return;
+  if (on && pos >= height - 1) { pos = 0; scrub = 0; }
+  playing = on;
+  $('play').textContent = on ? 'Pause text' : 'Play text';
+}
+function measure() {
+  const next = Math.max(1, text.offsetHeight);
+  pos *= next / height;
+  height = next;
+}
+function applyLook() {
+  text.style.fontSize = store.size + 'px';
+  $('reader').style.width = store.width + '%';
+  $('reader').style.height = store.tall + '%';
+  $('marker').style.setProperty('--half-line', store.size * 0.68 + 'px');
+  for (const k of ['wpm', 'size', 'width', 'tall']) $(k).value = store[k];
+  $('wpmOut').textContent = store.wpm + ' wpm';
+  $('sizeOut').textContent = store.size;
+  $('widthOut').textContent = Math.round(store.width) + '%';
+  $('tallOut').textContent = Math.round(store.tall) + '%';
+  measure();
+}
+function applyScript() {
+  words = countWords(store.script);
+  text.textContent = words ? store.script.trim() : 'Your script goes here. Choose Edit script to add it.';
+  measure();
+}
+new ResizeObserver(measure).observe(text);
+
+let last = performance.now();
+function frame(now) {
+  const dt = Math.min(now - last, 100) / 1000;
+  last = now;
+  if (!drag) {
+    const target = playing ? (store.wpm / 60) * (height / words) : 0;
+    velocity += (target - velocity) * (1 - Math.exp(-dt * 9));
+    const step = scrub * (1 - Math.exp(-dt * 14));
+    scrub -= step;
+    pos += velocity * dt + step;
+  }
+  if (pos < 0) { pos = 0; scrub = 0; }
+  if (pos >= height) { pos = height; scrub = 0; if (playing) setPlaying(false); }
+  text.style.transform = `translate3d(0, ${-pos}px, 0)`;
+  drawLevel();
+  if (state === 'recording') showTime();
+  requestAnimationFrame(frame);
+}
+
+const reader = $('reader');
+reader.addEventListener('pointerdown', (e) => { reader.setPointerCapture(e.pointerId); drag = { y: e.clientY, pos, moved: false }; });
+reader.addEventListener('pointermove', (e) => {
+  if (!drag) return;
+  const d = drag.y - e.clientY;
+  if (Math.abs(d) > 4) drag.moved = true;
+  if (drag.moved) { pos = Math.min(height, Math.max(0, drag.pos + d)); scrub = 0; }
+});
+reader.addEventListener('pointerup', () => { if (drag && !drag.moved) setPlaying(!playing); drag = null; });
+reader.addEventListener('pointercancel', () => { drag = null; });
+reader.addEventListener('wheel', (e) => { e.preventDefault(); scrub += e.deltaY; }, { passive: false });
+
+// Resize by dragging. The box stays centered under the camera, so each side moves by the same amount.
+for (const g of document.querySelectorAll('.grip')) {
+  const side = g.matches('.e, .se') ? 1 : g.matches('.w, .sw') ? -1 : 0;
+  const tall = g.matches('.s, .sw, .se');
+  let from = null;
+  g.addEventListener('pointerdown', (e) => {
+    e.stopPropagation(); e.preventDefault();
+    g.setPointerCapture(e.pointerId); g.classList.add('on');
+    from = { x: e.clientX, y: e.clientY, w: reader.offsetWidth, h: reader.offsetHeight };
+  });
+  g.addEventListener('pointermove', (e) => {
+    if (!from) return;
+    const box = $('stage'), clamp = (v, lo) => Math.min(100, Math.max(lo, v));
+    if (side) store.width = clamp((from.w + 2 * side * (e.clientX - from.x)) / box.clientWidth * 100, 20);
+    if (tall) store.tall = clamp((from.h + e.clientY - from.y) / box.clientHeight * 100, 15);
+    applyLook();
+  });
+  const end = () => { if (from) { from = null; g.classList.remove('on'); save(); } };
+  g.addEventListener('pointerup', end);
+  g.addEventListener('pointercancel', end);
+}
+for (const k of ['wpm', 'size', 'width', 'tall']) $(k).addEventListener('input', (e) => { store[k] = Number(e.target.value); applyLook(); save(); });
+$('play').onclick = () => setPlaying(!playing);
+$('top').onclick = () => { scrub = -pos; };
+
+/* ---------- Camera and microphone ---------- */
+let stream = null, state = 'idle', audio = null, analyser = null, samples = null, level = 0;
+
+function notice(title, body, retry = true) {
+  $('notice').hidden = !title;
+  $('retry').hidden = !retry;
+  if (title) { $('notice').querySelector('h1').textContent = title; $('notice').querySelector('p').textContent = body; }
+}
+async function openCamera() {
+  $('rec').disabled = true;
+  notice('Starting the camera', 'If your browser asks, allow the camera and microphone.', false);
+  stream?.getTracks().forEach((t) => t.stop());
+  const h = Number(store.quality);
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({
+      video: { deviceId: store.camera ? { ideal: store.camera } : undefined, width: { ideal: h * 16 / 9 }, height: { ideal: h }, frameRate: { ideal: 30 } },
+      audio: { deviceId: store.mic ? { ideal: store.mic } : undefined, echoCancellation: false, noiseSuppression: true, autoGainControl: true },
+    });
+  } catch (e) {
+    stream = null;
+    const why = {
+      NotAllowedError: ['Camera or microphone is blocked', 'Allow both from the icon in the address bar. If that is already done, turn on your browser in System Settings, Privacy & Security, under Camera and Microphone.'],
+      NotFoundError: ['No camera or microphone found', 'Connect one, then try again.'],
+      NotReadableError: ['The camera is busy', 'Close other apps that are using it, then try again.'],
+    }[e.name] || ['The camera did not start', e.message];
+    return notice(...why);
+  }
+  notice();
+  $('cam').srcObject = stream;
+  audio ||= new AudioContext();
+  analyser = audio.createAnalyser();
+  analyser.fftSize = 512;
+  samples = new Float32Array(analyser.fftSize);
+  audio.createMediaStreamSource(stream).connect(analyser);
+  await listDevices();
+  $('rec').disabled = false;
+}
+async function listDevices() {
+  const all = await navigator.mediaDevices.enumerateDevices();
+  const fill = (el, kind, track) => {
+    const current = track?.getSettings().deviceId;
+    el.replaceChildren(...all.filter((d) => d.kind === kind && d.deviceId).map((d) => new Option(d.label || 'Unnamed device', d.deviceId, false, d.deviceId === current)));
+  };
+  fill($('camera'), 'videoinput', stream?.getVideoTracks()[0]);
+  fill($('mic'), 'audioinput', stream?.getAudioTracks()[0]);
+  $('quality').value = store.quality;
+}
+function drawLevel() {
+  if (!analyser) return;
+  analyser.getFloatTimeDomainData(samples);
+  let peak = 0;
+  for (const s of samples) peak = Math.max(peak, Math.abs(s));
+  level = Math.max(Math.min(1, peak * 1.6), level * 0.92);
+  $('level').style.transform = `scaleX(${level})`;
+}
+navigator.mediaDevices?.addEventListener('devicechange', () => { if (state === 'idle') listDevices(); });
+for (const k of ['camera', 'mic', 'quality']) $(k).onchange = (e) => { store[k] = e.target.value; save(); openCamera(); };
+document.addEventListener('pointerdown', () => { if (audio?.state === 'suspended') audio.resume(); });
+$('retry').onclick = openCamera;
+
+/* ---------- Recording ---------- */
+let recorder = null, chunks = [], queue = null, diskOk = true, take = null, countTimer = 0, elapsed = 0, since = 0, wake = null, localUrl = '';
+
+function setState(next) {
+  state = next;
+  const live = next === 'recording' || next === 'paused';
+  const review = next === 'review';
+  document.body.classList.toggle('live', live || next === 'countdown');
+  $('rec').textContent = { countdown: 'Cancel', recording: 'Stop', paused: 'Stop', saving: 'Saving' }[next] || 'Record';
+  $('rec').disabled = next === 'saving';
+  $('rec').hidden = $('prompter').hidden = $('tools').hidden = review;
+  $('meter').hidden = $('time').hidden = review;
+  $('pause').hidden = !live;
+  $('pause').textContent = next === 'paused' ? 'Resume' : 'Pause';
+  $('edit').disabled = $('open').disabled = next !== 'idle';
+  $('review').hidden = $('playback').hidden = !review;
+  $('cam').hidden = review;
+  $('reader').hidden = review || (!words && next !== 'idle');
+}
+const seconds = () => elapsed + (state === 'recording' ? (performance.now() - since) / 1000 : 0);
+function showTime() { const t = clock(seconds()); if ($('time').textContent !== t) $('time').textContent = t; }
+
+function pickFormat(h) {
+  const avc = h > 1080 ? 'avc1.640033' : 'avc1.64002A';
+  return [`video/mp4;codecs=${avc},mp4a.40.2`, 'video/mp4;codecs=avc1.42E01F,mp4a.40.2', 'video/webm;codecs=vp9,opus', 'video/webm'].find((t) => MediaRecorder.isTypeSupported(t));
+}
+function countdown() {
+  let n = 3;
+  setPlaying(false); pos = 0; scrub = 0; elapsed = 0;
+  $('time').textContent = '0:00';
+  $('count').textContent = n; $('count').hidden = false;
+  setState('countdown');
+  countTimer = setInterval(() => {
+    if (--n) { $('count').textContent = n; return; }
+    clearInterval(countTimer); $('count').hidden = true; start();
+  }, 1000);
+}
+function cancelCountdown() { clearInterval(countTimer); $('count').hidden = true; setState('idle'); }
+
+async function post(url, body) {
+  const r = await fetch(url, { method: 'POST', body });
+  if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || `Server error ${r.status}`);
+  return r.json();
+}
+function start() {
+  const h = stream.getVideoTracks()[0].getSettings().height || 1080;
+  const mimeType = pickFormat(h);
+  const d = new Date(), p = (x) => String(x).padStart(2, '0');
+  take = { id: `Take-${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}`, ext: mimeType.includes('mp4') ? 'mp4' : 'webm' };
+  chunks = []; queue = Promise.resolve(); diskOk = true;
+  recorder = new MediaRecorder(stream, { mimeType, videoBitsPerSecond: h > 1080 ? 40e6 : h > 720 ? 14e6 : 7e6, audioBitsPerSecond: 192e3 });
+  const q = `id=${take.id}&ext=${take.ext}`;
+  recorder.ondataavailable = ({ data }) => {
+    if (!data.size) return;
+    chunks.push(data);
+    // Written in order. If the disk write fails, the in-browser copy is still offered.
+    queue = queue.then(() => diskOk && post(`/api/chunk?${q}`, data)).catch(() => { diskOk = false; });
+  };
+  recorder.onstop = () => finish(q, mimeType);
+  recorder.start(1000);
+  since = performance.now();
+  setState('recording');
+  setPlaying(true);
+  navigator.wakeLock?.request('screen').then((w) => { if (state === 'idle') w.release(); else wake = w; }).catch(() => {});
+}
+function togglePause() {
+  if (state === 'recording') { elapsed = seconds(); recorder.pause(); setState('paused'); setPlaying(false); showTime(); }
+  else if (state === 'paused') { recorder.resume(); since = performance.now(); setState('recording'); setPlaying(true); }
+}
+function stop() { elapsed = seconds(); setPlaying(false); setState('saving'); recorder.stop(); }
+
+async function finish(q, mimeType) {
+  if (state !== 'saving') { elapsed = seconds(); setPlaying(false); setState('saving'); } // camera unplugged mid-take
+  wake?.release().catch(() => {}); wake = null;
+  await queue;
+  take.name = null;
+  if (diskOk) { try { take.name = (await post(`/api/finish?${q}`)).name; } catch { /* use the browser copy */ } }
+  if (localUrl) URL.revokeObjectURL(localUrl);
+  localUrl = take.name ? '' : URL.createObjectURL(new Blob(chunks, { type: mimeType }));
+  if (take.name) chunks = [];
+  $('playback').src = take.name ? `/video/${encodeURIComponent(take.name)}` : localUrl;
+  $('saved').textContent = take.name ? `Saved ${take.name}, ${clock(elapsed)}` : 'Not saved to disk yet. Download it to keep it.';
+  $('reveal').textContent = take.name ? 'Show in Finder' : 'Download';
+  setState('review');
+}
+function toggleRecord() {
+  if (state === 'idle' && stream) countdown();
+  else if (state === 'countdown') cancelCountdown();
+  else if (state === 'recording' || state === 'paused') stop();
+}
+$('rec').onclick = toggleRecord;
+$('pause').onclick = togglePause;
+$('reveal').onclick = () => {
+  if (take.name) return post(`/api/reveal?name=${encodeURIComponent(take.name)}`).catch((e) => { $('saved').textContent = e.message; });
+  const a = document.createElement('a');
+  a.href = localUrl; a.download = `${take.id}.${take.ext}`; a.click();
+};
+$('again').onclick = () => {
+  $('playback').pause(); $('playback').removeAttribute('src'); $('playback').load();
+  pos = 0; scrub = 0; elapsed = 0; $('time').textContent = '0:00';
+  setState('idle');
+  if (!stream || stream.getTracks().some((t) => t.readyState === 'ended')) openCamera();
+};
+addEventListener('beforeunload', (e) => { if (['recording', 'paused', 'saving'].includes(state) || (state === 'review' && !take.name)) e.preventDefault(); });
+
+/* ---------- Script, settings, keys ---------- */
+const stats = () => { const n = countWords($('text').value); $('stats').textContent = n ? `${n} words, about ${clock(n / store.wpm * 60)} at ${store.wpm} wpm` : ''; };
+$('edit').onclick = () => { setPlaying(false); $('text').value = store.script; stats(); $('editor').showModal(); $('text').focus(); };
+$('text').oninput = () => { store.script = $('text').value; save(); stats(); };
+$('done').onclick = () => $('editor').close();
+$('editor').onclose = applyScript;
+$('open').onclick = () => $('settings').showModal();
+$('closeSettings').onclick = () => $('settings').close();
+
+// After a mouse click, give the keyboard back to the shortcuts.
+$('bar').addEventListener('pointerup', () => setTimeout(() => { if (!document.querySelector('dialog[open]')) document.activeElement?.blur(); }));
+addEventListener('keydown', (e) => {
+  if (e.metaKey || e.ctrlKey || e.altKey || document.querySelector('dialog[open]') || state === 'review') return;
+  const el = e.target, onRange = el.type === 'range';
+  if (e.code === 'Space' && el.tagName !== 'BUTTON') { e.preventDefault(); if (!e.repeat) setPlaying(!playing); }
+  else if (e.key.startsWith('Arrow') && !onRange) {
+    e.preventDefault();
+    if (e.key === 'ArrowUp' || e.key === 'ArrowDown') { store.wpm = Math.min(300, Math.max(40, store.wpm + (e.key === 'ArrowUp' ? 5 : -5))); applyLook(); save(); }
+    else scrub += store.size * 1.36 * (e.key === 'ArrowRight' ? 1 : -1);
+  }
+  else if (e.key.toLowerCase() === 'r' && !e.repeat && !$('rec').disabled) toggleRecord();
+  else if (e.key.toLowerCase() === 'p' && !e.repeat) togglePause();
+  else if (e.key === 'Escape' && state === 'countdown') cancelCountdown();
+});
+
+applyScript(); applyLook(); setState('idle');
+requestAnimationFrame(frame);
+openCamera();
+</script>
+</body>
+</html>
