@@ -47,3 +47,7 @@ Set `PORT` to use a different port, or `EYELINE_DIR` to save recordings somewher
 ## Privacy
 
 The server only accepts connections from your own Mac. Recordings and scripts stay on it.
+
+## License
+
+[MIT](LICENSE)
